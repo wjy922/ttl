@@ -1,0 +1,17 @@
+# 依赖清单（Python 3.10~3.13）
+# 注意：torch / torchvision 必须先装 CUDA 版本，否则只能用 CPU 训练：
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+#   （国内网络可改用镜像：https://mirrors.aliyun.com/pytorch-wheels/cu128/）
+# 装好 CUDA 版后再执行：pip install -r requirements.txt
+
+torch>=2.7.0
+torchvision>=0.22.0
+ultralytics>=8.3.0        # YOLO11n / ByteTrack
+opencv-python>=4.8.0      # 图像处理（裁脸、画框）
+numpy>=1.24.0
+scipy>=1.10.0             # 6DRepNet 依赖
+pillow>=10.0.0
+matplotlib>=3.7.0         # 曲线与分布图
+pandas>=2.0.0
+flask>=3.0.0              # 网页版
+lap>=0.5.12               # ByteTrack 的线性分配求解

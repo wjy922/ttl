@@ -1,0 +1,9 @@
+# ByteTrack 配置（ultralytics 内置跟踪器参数）
+# 教室场景人数多、遮挡频繁：低分框阈值调低以保留被遮挡目标，缓冲帧数加长以减少 ID 切换。
+tracker_type: bytetrack
+track_high_thresh: 0.5      # 高分检测框阈值
+track_low_thresh: 0.1       # 低分框阈值（BYTE 二次关联）
+new_track_thresh: 0.6       # 新建轨迹的置信度阈值
+track_buffer: 30            # 轨迹丢失后保留的帧数
+match_thresh: 0.8           # 关联 IoU 阈值
+fuse_score: true

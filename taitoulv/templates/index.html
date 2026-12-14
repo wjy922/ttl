@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>课堂抬头率检测系统</title>
+  <style>
+    :root {
+      --bg: #f5f6f8; --card: #ffffff; --line: #e3e6ea; --text: #1f2933;
+      --muted: #6b7785; --green: #1a9e5c; --red: #d93a3a; --blue: #2f6fed;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text);
+           font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+    header { background: var(--card); border-bottom: 1px solid var(--line); padding: 16px 24px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+    main { max-width: 1180px; margin: 20px auto; padding: 0 16px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab { padding: 8px 18px; border: 1px solid var(--line); background: var(--card);
+           border-radius: 6px; cursor: pointer; font-size: 14px; }
+    .tab.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .panel { display: none; background: var(--card); border: 1px solid var(--line);
+             border-radius: 8px; padding: 18px; }
+    .panel.active { display: block; }
+    .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; margin-bottom: 14px; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+    input, select { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px;
+                    font-size: 14px; background: #fff; }
+    button { padding: 8px 20px; border: none; border-radius: 6px; background: var(--blue);
+             color: #fff; font-size: 14px; cursor: pointer; }
+    button.secondary { background: #7a8694; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 14px 0; }
+    .card { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: #fafbfc; }
+    .card .k { font-size: 12px; color: var(--muted); }
+    .card .v { font-size: 22px; font-weight: 600; margin-top: 4px; }
+    .v.green { color: var(--green); } .v.red { color: var(--red); }
+    .result { margin-top: 12px; }
+    .result img, .result video { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; }
+    th, td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; }
+    th { color: var(--muted); font-weight: 500; }
+    .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+    .status { font-size: 13px; color: var(--muted); margin-left: 10px; }
+    canvas { width: 100%; height: 220px; border: 1px solid var(--line); border-radius: 8px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>基于 YOLOv11 的课堂抬头率检测系统</h1>
+  <p>抬头率 = 抬头人数 / 到课总人数　|　到课率 = 到课人数 / 应到人数　|　绿色框 = 抬头，红色框 = 违规（未抬头）</p>
+</header>
+
+<main>
+  <div class="tabs">
+    <div class="tab active" data-tab="image">图片检测</div>
+    <div class="tab" data-tab="video">视频检测</div>
+    <div class="tab" data-tab="camera">实时检测</div>
+  </div>
+
+  <!-- 公共参数 -->
+  <div class="panel active" id="panel-image">
+    <div class="row">
+      <label>检测模式
+        <select id="img-mode">
+          <option value="yolo2">YOLO 两类模型（up / no_up）</option>
+          <option value="pose">头部检测 + 6DRepNet 姿态判定</option>
+        </select>
+      </label>
+      <label>置信度阈值 <input id="img-conf" type="number" step="0.05" min="0.05" max="0.95" value="{{ defaults.conf }}" /></label>
+      <label>输入尺寸 <input id="img-imgsz" type="number" step="32" min="320" max="1920" value="{{ defaults.imgsz }}" /></label>
+      <label>应到人数 <input id="img-expected" type="number" min="1" value="{{ defaults.expected }}" /></label>
+      <label>选择图片 <input id="img-file" type="file" accept="image/*" /></label>
+      <button id="img-btn">开始检测</button>
+      <span class="status" id="img-status"></span>
+    </div>
+    <div class="cards" id="img-cards"></div>
+    <div class="result"><img id="img-result" alt="检测结果" style="display:none" /></div>
+    <table id="img-table" style="display:none">
+      <thead><tr><th>#</th><th>类别</th><th>置信度</th><th>框 (x1,y1,x2,y2)</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="panel" id="panel-video">
+    <div class="row">
+      <label>检测模式
+        <select id="vid-mode">
+          <option value="yolo2">YOLO 两类模型（up / no_up）</option>
+          <option value="pose">头部检测 + 6DRepNet 姿态判定</option>
+        </select>
+      </label>
+      <label>置信度阈值 <input id="vid-conf" type="number" step="0.05" min="0.05" max="0.95" value="{{ defaults.conf }}" /></label>
+      <label>输入尺寸 <input id="vid-imgsz" type="number" step="32" min="320" max="1920" value="{{ defaults.imgsz }}" /></label>
+      <label>应到人数 <input id="vid-expected" type="number" min="1" value="{{ defaults.expected }}" /></label>
+      <label>处理帧间隔 <input id="vid-stride" type="number" min="1" max="10" value="1" /></label>
+      <label>选择视频 <input id="vid-file" type="file" accept="video/*" /></label>
+      <button id="vid-btn">开始检测</button>
+      <span class="status" id="vid-status"></span>
+    </div>
+    <div class="cards" id="vid-cards"></div>
+    <div class="result"><video id="vid-result" controls style="display:none"></video></div>
+    <canvas id="vid-chart"></canvas>
+    <div class="hint">曲线：逐帧抬头率（按处理帧统计）；人数为 ByteTrack 去重后的累计人数。</div>
+  </div>
+
+  <div class="panel" id="panel-camera">
+    <div class="row">
+      <label>摄像头编号/地址 <input id="cam-index" type="text" value="0" /></label>
+      <label>检测模式
+        <select id="cam-mode">
+          <option value="yolo2">YOLO 两类模型（up / no_up）</option>
+          <option value="pose">头部检测 + 6DRepNet 姿态判定</option>
+        </select>
+      </label>
+      <label>置信度阈值 <input id="cam-conf" type="number" step="0.05" min="0.05" max="0.95" value="{{ defaults.conf }}" /></label>
+      <label>输入尺寸 <input id="cam-imgsz" type="number" step="32" min="320" max="1920" value="{{ defaults.imgsz }}" /></label>
+      <label>应到人数 <input id="cam-expected" type="number" min="1" value="{{ defaults.expected }}" /></label>
+      <label>处理帧间隔 <input id="cam-stride" type="number" min="1" max="10" value="1" /></label>
+      <button id="cam-start">启动</button>
+      <button id="cam-stop" class="secondary">停止</button>
+      <span class="status" id="cam-status"></span>
+    </div>
+    <div class="cards" id="cam-cards"></div>
+    <div class="result"><img id="cam-stream" alt="实时画面" style="display:none" /></div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+// ---------- Tab 切换 ----------
+document.querySelectorAll(".tab").forEach((tab) => {
+  tab.onclick = () => {
+    document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+    tab.classList.add("active");
+    $("panel-" + tab.dataset.tab).classList.add("active");
+  };
+});
+
+// ---------- 统计卡片 ----------
+function renderCards(el, s) {
+  const pct = (v) => (v * 100).toFixed(1) + "%";
+  const items = [
+    ["到课人数（去重）", s.attend],
+    ["应到人数", s.expected],
+    ["到课率", pct(s.attend_rate)],
+    ["抬头人数", s.up, "green"],
+    ["未抬头人数", s.no_up, "red"],
+    ["未知", s.unknown],
+    ["抬头率区间", pct(s.head_up_rate) + " ~ " + pct(s.head_up_rate_upper), "green"],
+    ["可判定覆盖率", pct(s.coverage)],
+    ["有效抬头率", pct(s.head_up_rate_valid)],
+  ];
+  if (s.fps) items.push(["处理帧率", s.fps + " FPS"]);
+  el.innerHTML = items.map(([k, v, cls]) =>
+    `<div class="card"><div class="k">${k}</div><div class="v ${cls || ""}">${v}</div></div>`
+  ).join("");
+}
+
+// ---------- 图片检测 ----------
+$("img-btn").onclick = async () => {
+  const file = $("img-file").files[0];
+  if (!file) { $("img-status").textContent = "请先选择图片"; return; }
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("mode", $("img-mode").value);
+  fd.append("conf", $("img-conf").value);
+  fd.append("imgsz", $("img-imgsz").value);
+  fd.append("expected", $("img-expected").value);
+  $("img-btn").disabled = true;
+  $("img-status").textContent = "检测中…";
+  try {
+    const res = await fetch("/api/image", { method: "POST", body: fd });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    renderCards($("img-cards"), data);
+    $("img-result").src = data.image_url + "?t=" + Date.now();
+    $("img-result").style.display = "block";
+    const tbody = $("img-table").querySelector("tbody");
+    tbody.innerHTML = (data.detections || []).map((d, i) =>
+      `<tr><td>${i + 1}</td><td>${d.label}</td><td>${d.conf.toFixed(2)}</td>
+       <td>${d.box.map((v) => v.toFixed(0)).join(", ")}</td></tr>`).join("");
+    $("img-table").style.display = (data.detections || []).length ? "table" : "none";
+    $("img-status").textContent = "完成";
+  } catch (e) {
+    $("img-status").textContent = "失败：" + e.message;
+  } finally {
+    $("img-btn").disabled = false;
+  }
+};
+
+// ---------- 视频检测 ----------
+function drawSeries(series) {
+  const cv = $("vid-chart");
+  const ctx = cv.getContext("2d");
+  cv.width = cv.clientWidth; cv.height = cv.clientHeight;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!series || !series.length) return;
+  const pad = 36, W = cv.width - pad * 2, H = cv.height - pad * 2;
+  ctx.strokeStyle = "#e3e6ea"; ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = pad + (H * i) / 4;
+    ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(pad + W, y); ctx.stroke();
+    ctx.fillStyle = "#6b7785"; ctx.font = "12px sans-serif";
+    ctx.fillText((100 - i * 25) + "%", 4, y + 4);
+  }
+  ctx.strokeStyle = "#1a9e5c"; ctx.lineWidth = 2;
+  ctx.beginPath();
+  series.forEach((p, i) => {
+    const x = pad + (W * i) / Math.max(series.length - 1, 1);
+    const y = pad + H * (1 - p.rate);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+}
+
+$("vid-btn").onclick = async () => {
+  const file = $("vid-file").files[0];
+  if (!file) { $("vid-status").textContent = "请先选择视频"; return; }
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("mode", $("vid-mode").value);
+  fd.append("conf", $("vid-conf").value);
+  fd.append("imgsz", $("vid-imgsz").value);
+  fd.append("expected", $("vid-expected").value);
+  fd.append("stride", $("vid-stride").value);
+  $("vid-btn").disabled = true;
+  $("vid-status").textContent = "处理中，视频较长时请耐心等待…";
+  try {
+    const res = await fetch("/api/video", { method: "POST", body: fd });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    renderCards($("vid-cards"), data);
+    $("vid-result").src = data.video_url + "?t=" + Date.now();
+    $("vid-result").style.display = "block";
+    drawSeries(data.series);
+    $("vid-status").textContent = `完成，共处理 ${data.processed_frames} 帧，${data.fps} FPS`;
+  } catch (e) {
+    $("vid-status").textContent = "失败：" + e.message;
+  } finally {
+    $("vid-btn").disabled = false;
+  }
+};
+
+// ---------- 实时检测 ----------
+let camTimer = null;
+$("cam-start").onclick = async () => {
+  const q = new URLSearchParams({
+    cam: $("cam-index").value, mode: $("cam-mode").value, conf: $("cam-conf").value,
+    imgsz: $("cam-imgsz").value, expected: $("cam-expected").value, stride: $("cam-stride").value,
+  });
+  await fetch("/api/camera/start?" + q.toString());
+  $("cam-stream").src = "/api/camera/stream?t=" + Date.now();
+  $("cam-stream").style.display = "block";
+  $("cam-status").textContent = "运行中…";
+  if (camTimer) clearInterval(camTimer);
+  camTimer = setInterval(async () => {
+    const s = await (await fetch("/api/camera/stats")).json();
+    renderCards($("cam-cards"), s);
+    if (s.error) $("cam-status").textContent = "错误：" + s.error;
+    else if (!s.running) $("cam-status").textContent = "已停止";
+  }, 1000);
+};
+
+$("cam-stop").onclick = async () => {
+  await fetch("/api/camera/stop");
+  $("cam-stream").style.display = "none";
+  $("cam-stream").src = "";
+  $("cam-status").textContent = "已停止";
+  if (camTimer) { clearInterval(camTimer); camTimer = null; }
+};
+</script>
+</body>
+</html>

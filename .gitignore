@@ -1,0 +1,19 @@
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# 数据集与标注产物（体积大，SCUT_HEAD 有自己的许可）
+/taitoulv/datasets/
+
+# 模型权重与第三方代码
+/taitoulv/weights/
+/taitoulv/third_party/
+
+# 训练与推理输出
+/taitoulv/runs/
+/taitoulv/outputs/
+
+# 截图与编辑器配置
+.screenshots/
+.trae/
+.vscode/
